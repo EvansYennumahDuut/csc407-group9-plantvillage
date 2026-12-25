@@ -26,17 +26,18 @@ report to estimate yield risk and plan where to spray, replant or inspect.
 What the script does
 --------------------
  1. Downloads PlantVillage (colour images, 38 classes, ~54k images).
- 2. Splits it 70 / 15 / 15 into train / validation / test, stratified by class.
+ 2. Splits it about 70 / 15 / 15 into train / validation / test, balanced by
+    class. All photos of the same leaf stay in one split (no data leakage).
  3. Trains three models:
       - Custom CNN built from scratch (baseline)
       - MobileNetV3-Large, pretrained on ImageNet (transfer learning)
       - ResNet50, pretrained on ImageNet (transfer learning)
  4. Evaluates every model on the same test set: accuracy, macro-F1,
     macro precision, macro recall, confusion matrix, per-class report.
- 5. Compares the models (metrics, size, speed) in a table and charts.
- 6. Produces the crop health report used for agricultural planning.
- 7. Draws ROC-AUC curves: one chart per model for each of the training,
-    validation and test sets.
+ 5. Draws ROC curves: a separate chart for each model on each of the training,
+    validation and test sets (nine charts).
+ 6. Compares the models (metrics, size, speed) in a table and charts.
+ 7. Produces the crop health report used for agricultural planning.
 
 Running it
 ----------
@@ -44,8 +45,8 @@ Running it
   python group9_plantvillage.py                      # full run (GPU advised)
   python group9_plantvillage.py --subset 0.2 --epochs 3   # quick test run
   python group9_plantvillage.py --models resnet50     # one model only
-  python group9_plantvillage.py --predict leaf.jpg --models mobilenetv3
   python group9_plantvillage.py --roc-only            # ROC charts from saved models
+  python group9_plantvillage.py --predict leaf.jpg --models mobilenetv3
 
 On Google Colab: Runtime > Change runtime type > GPU, upload this file and
 requirements.txt, then run the same commands with "!" in front.
@@ -59,6 +60,7 @@ import os
 import random
 import subprocess
 import time
+import warnings
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -82,7 +84,7 @@ from sklearn.metrics import (
     recall_score,
     roc_curve,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedGroupKFold, train_test_split
 from torch.utils.data import DataLoader, Dataset
 from torchvision import datasets, models, transforms
 
@@ -106,6 +108,8 @@ def parse_args():
                    help="where the PlantVillage repo is (or will be) cloned")
     p.add_argument("--image-folder", default=None,
                    help="use an existing folder of class sub-folders instead of downloading")
+    p.add_argument("--leaf-map", default=None,
+                   help="path to leaf-map.json (found automatically in a PlantVillage copy)")
     p.add_argument("--out-dir", default="outputs")
     p.add_argument("--models", nargs="+", default=ALL_MODELS, choices=ALL_MODELS)
     p.add_argument("--epochs", type=int, default=10)
@@ -119,10 +123,10 @@ def parse_args():
                    help="fraction of the data to use, e.g. 0.2 for a quick run")
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--predict", default=None,
-                   help="path to one leaf image: classify it with saved models and exit")
     p.add_argument("--roc-only", action="store_true",
                    help="skip training: draw the ROC-AUC charts from the saved models")
+    p.add_argument("--predict", default=None,
+                   help="path to one leaf image: classify it with saved models and exit")
     return p.parse_args()
 
 
@@ -163,8 +167,38 @@ def get_image_root(args):
     return root
 
 
-def split_dataset(root, subset, seed):
-    """Stratified 70 / 15 / 15 split. Returns sample lists and class names."""
+def find_leaf_map(root, args):
+    """leaf-map.json comes with PlantVillage and says which photos show the same leaf."""
+    path = Path(args.leaf_map) if args.leaf_map else Path(root).resolve().parents[1] / "leaf-map.json"
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} not found. It is needed to keep all photos of a leaf in one split. "
+            "Download leaf-map.json from https://github.com/spMohanty/PlantVillage-Dataset "
+            "and pass --leaf-map <path>.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def leaf_id(path, class_name, leaf_map):
+    """Name of the leaf in a photo (same lookup as the dataset's own plant_village.py)."""
+    ident = Path(path).name.replace("_final_masked", "").split("___")[-1].split("copy")[0]
+    for ext in (".jpg", ".JPG", ".png", ".PNG"):
+        ident = ident.replace(ext, "")
+    ident = ident.strip()
+    matches = leaf_map.get(ident.lower(), [])
+    if len(matches) == 1:
+        return matches[0]
+    for match in matches:
+        if class_name in match:
+            return match
+    return f"{class_name}:::{ident}"  # not in the map: treat the photo as its own leaf
+
+
+def split_dataset(root, subset, seed, leaf_map, out_dir=None):
+    """About 70 / 15 / 15, balanced by class, with all photos of a leaf in the same split.
+
+    PlantVillage has several photos of many leaves. If photos of one leaf were in both the
+    training and the test set, the model could recognise the leaf and score too high.
+    """
     folder = datasets.ImageFolder(str(root))
     paths = [p for p, _ in folder.samples]
     labels = [y for _, y in folder.samples]
@@ -173,16 +207,28 @@ def split_dataset(root, subset, seed):
         paths, _, labels, _ = train_test_split(
             paths, labels, train_size=subset, stratify=labels, random_state=seed)
 
-    train_p, rest_p, train_y, rest_y = train_test_split(
-        paths, labels, test_size=0.30, stratify=labels, random_state=seed)
-    val_p, test_p, val_y, test_y = train_test_split(
-        rest_p, rest_y, test_size=0.50, stratify=rest_y, random_state=seed)
+    leaves = [leaf_id(p, folder.classes[y], leaf_map) for p, y in zip(paths, labels)]
+    # 20 equal parts (5% each): 3 for test, 3 for validation, 14 for training.
+    parts = StratifiedGroupKFold(n_splits=20, shuffle=True, random_state=seed)
+    split_of = ["train"] * len(paths)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="The least populated class")
+        for k, (_, held_out) in enumerate(parts.split(paths, labels, groups=leaves)):
+            if k == 6:
+                break
+            for i in held_out:
+                split_of[i] = "test" if k < 3 else "val"
 
-    splits = {
-        "train": list(zip(train_p, train_y)),
-        "val": list(zip(val_p, val_y)),
-        "test": list(zip(test_p, test_y)),
-    }
+    table = pd.DataFrame({"split": split_of, "class": [folder.classes[y] for y in labels],
+                          "leaf": leaves, "file": [Path(p).name for p in paths]})
+    if table.groupby("leaf")["split"].nunique().max() > 1:
+        raise RuntimeError("Data leakage: a leaf appears in more than one split")
+    print(f"Split by leaf: {table['leaf'].nunique()} leaves, none shared between splits")
+    if out_dir is not None:
+        table.to_csv(Path(out_dir) / "data_split.csv", index=False)
+
+    splits = {name: [(p, y) for p, y, s in zip(paths, labels, split_of) if s == name]
+              for name in ("train", "val", "test")}
     return splits, folder.classes
 
 
@@ -755,7 +801,8 @@ def main():
         return
 
     root = get_image_root(args)
-    splits, class_names = split_dataset(root, args.subset, args.seed)
+    leaf_map = find_leaf_map(root, args)
+    splits, class_names = split_dataset(root, args.subset, args.seed, leaf_map, out_dir)
     (out_dir / "class_names.json").write_text(json.dumps(class_names, indent=2))
     print(f"Classes: {len(class_names)} | train {len(splits['train'])} | "
           f"val {len(splits['val'])} | test {len(splits['test'])}")
@@ -772,7 +819,9 @@ def main():
         metrics, _, y_pred = evaluate_model(name, model, loaders["test"], class_names,
                                             device, args, out_dir)
         metrics["Training time (min)"] = train_time / 60
+        metrics["Epoch limit"] = args.epochs
         metrics["Epochs run"] = len(history["train_loss"])
+        metrics["Best epoch"] = int(np.argmax(history["val_f1"])) + 1
         results.append(metrics)
         histories[name] = history
         predictions[name] = y_pred

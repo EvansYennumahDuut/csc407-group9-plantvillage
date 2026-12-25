@@ -118,7 +118,8 @@ Add any of these to the end of the `python group9_plantvillage.py` command:
 | `--batch-size` | Lower it if you get "CUDA out of memory" (default 32) | `--batch-size 16` |
 | `--workers` | Data loading processes (default 2) | `--workers 0` |
 | `--image-folder` | Use a PlantVillage copy you already have (folder of class sub-folders) | `--image-folder path/to/color` |
-| `--roc-only` | Draw the ROC charts from saved models, without retraining | `--roc-only` |
+| `--leaf-map` | Where `leaf-map.json` is, if it isn't in your PlantVillage copy | `--leaf-map path/to/leaf-map.json` |
+| `--roc-only` | Draw the ROC charts from models already trained with this version, without retraining | `--roc-only` |
 | `--predict` | Classify one leaf photo using the trained models | `--predict leaf.jpg` |
 
 Model names for `--models`: `custom_cnn`, `mobilenetv3`, `resnet50`.
@@ -137,7 +138,7 @@ It prints the top 3 predicted classes with confidence for each trained model.
 
 | File | Contents |
 |---|---|
-| `model_comparison.csv` | **Main results table:** accuracy, macro-F1, precision, recall, size, speed for each model |
+| `model_comparison.csv` | **Main results table:** accuracy, macro-F1, precision, recall, epochs run, best epoch, size and speed for each model |
 | `model_comparison_metrics.png` | Bar chart comparing the four metrics across the models |
 | `model_comparison_efficiency.png` | Model size and inference speed side by side |
 | `<model>_confusion_matrix.png` | Confusion matrix heat-map for each model (test set) |
@@ -147,6 +148,7 @@ It prints the top 3 predicted classes with confidence for each trained model.
 | `roc_auc_summary.csv` | ROC-AUC values for every model and data split |
 | `<model>_training_curves.png` | Loss, accuracy and macro-F1 per epoch (train vs validation) |
 | `crop_health_report.csv` / `.png` | Per-crop share of diseased leaves, most common disease, suggested action |
+| `data_split.csv` | Which split each photo and leaf went into |
 | `class_distribution.png` | Number of training images per class |
 | `<model>_best.pt` | The saved trained model weights |
 | `training_history.json`, `class_names.json` | Raw training logs and class list |
@@ -157,7 +159,7 @@ The terminal also prints the comparison table, the best model by macro-F1, and t
 
 ## How the project works (short version)
 
-1. **Data split:** 70% training, 15% validation, 15% test, with every class kept in the same proportion.
+1. **Data split:** 70% training, 15% validation, 15% test (approximately), with every class kept in about the same proportion. PlantVillage has several photos of many leaves, so all photos of one leaf go into the same split. Otherwise the model could be tested on a leaf it has already seen, and the scores would be too high.
 2. **Training:**
    - The **Custom CNN** is built and trained from scratch, as the baseline.
    - **MobileNetV3** and **ResNet50** start from ImageNet-pretrained weights. First only the new final layer trains (2 epochs), then the whole network is fine-tuned at a lower learning rate.
@@ -172,6 +174,7 @@ The terminal also prints the comparison table, the best model by macro-F1, and t
 | Problem | Fix |
 |---|---|
 | `git: command not found` | Install Git from <https://git-scm.com>, or download the dataset manually from <https://github.com/spMohanty/PlantVillage-Dataset> and pass `--image-folder <path>/raw/color` |
+| `leaf-map.json not found` | Download it from the same dataset page and add `--leaf-map <path to leaf-map.json>` |
 | `CUDA out of memory` | Add `--batch-size 16` (or `8`) |
 | Very slow, `Device: cpu` printed at the start | No GPU was found. Use Google Colab with a GPU, or use `--subset 0.2` for a smaller run |
 | `No module named ...` | Run `pip install -r requirements.txt` again (inside the virtual environment if you made one) |
