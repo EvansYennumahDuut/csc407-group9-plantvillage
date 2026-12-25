@@ -8,6 +8,8 @@
 
 ---
 
+The results of our full run are in [RESULTS.md](RESULTS.md), with all charts in the `results` folder.
+
 ## What you need
 
 You should have received two files. Keep them in the same folder:

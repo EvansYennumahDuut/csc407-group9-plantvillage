@@ -1,0 +1,4 @@
+Model,Accuracy,Macro-F1,Precision (macro),Recall (macro),Parameters (M),Size (MB),Inference (ms/image),Training time (min),Epoch limit,Epochs run,Best epoch
+Custom CNN,0.9503,0.9177,0.9499,0.9062,2.3917,9.6012,3.4847,20.9516,10,10,9
+MobileNetV3,0.9959,0.9948,0.9954,0.9943,4.2507,17.2111,6.4782,16.2312,10,10,9
+ResNet50,0.9938,0.9916,0.9933,0.9901,23.5859,94.6636,6.2069,26.2626,10,10,8

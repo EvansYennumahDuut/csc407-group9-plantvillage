@@ -1,0 +1,15 @@
+Crop,Leaves checked,Healthy (%),Diseased (%),Most common disease,Suggested action
+Orange,780,0.0,100.0,Haunglongbing (Citrus greening),High yield risk: treat and inspect now
+Squash,276,0.0,100.0,Powdery mildew,High yield risk: treat and inspect now
+Potato,327,8.0,92.0,Early blight,High yield risk: treat and inspect now
+Tomato,2741,8.8,91.2,Tomato Yellow Leaf Curl Virus,High yield risk: treat and inspect now
+Grape,601,11.5,88.5,Esca (Black Measles),High yield risk: treat and inspect now
+Peach,398,12.8,87.2,Bacterial spot,High yield risk: treat and inspect now
+Strawberry,234,27.4,72.6,Leaf scorch,High yield risk: treat and inspect now
+Corn (maize),576,29.5,70.5,Common rust,High yield risk: treat and inspect now
+Cherry (including sour),254,37.4,62.6,Powdery mildew,High yield risk: treat and inspect now
+Apple,473,47.4,52.6,Black rot,High yield risk: treat and inspect now
+Pepper bell,356,56.5,43.5,Bacterial spot,"Moderate risk: targeted treatment, monitor weekly"
+Blueberry,213,100.0,0.0,-,Low risk: routine monitoring
+Raspberry,40,100.0,0.0,-,Low risk: routine monitoring
+Soybean,742,100.0,0.0,-,Low risk: routine monitoring
